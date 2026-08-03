@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Black Hole — Schwarzschild Geodesic Ray Tracer</title>
+  <style>
+    :root {
+      --bg: #030510;
+      --panel: rgba(14, 19, 32, 0.82);
+      --text: #e6e9f0;
+      --muted: #8a93a8;
+      --accent: #4aa3ff;
+      --accent2: #ff9f4a;
+      --cyan: #6fe0ff;
+      --magenta: #c86fff;
+      --line: rgba(90, 120, 180, 0.25);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #view {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: block; cursor: grab; touch-action: none;
+    }
+    #view.dragging { cursor: grabbing; }
+
+    /* ---------- header ---------- */
+    header {
+      position: fixed; top: 16px; left: 18px; z-index: 10;
+      pointer-events: none;
+    }
+    .back {
+      pointer-events: auto;
+      display: inline-block;
+      font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.5px; letter-spacing: 0.24em; text-decoration: none;
+      color: var(--muted); margin-bottom: 8px;
+      padding: 4px 10px; border: 1px solid transparent; border-radius: 6px;
+      transition: color 0.2s, border-color 0.2s;
+    }
+    .back:hover { color: var(--cyan); border-color: var(--line); }
+    h1 {
+      margin: 0; font-size: clamp(24px, 3.4vw, 38px); font-weight: 800;
+      letter-spacing: 0.14em; line-height: 1;
+      background: linear-gradient(100deg, #ffd9a8 5%, #ffffff 38%, #c86fff 70%, #4aa3ff 100%);
+      background-size: 220% 100%;
+      -webkit-background-clip: text; background-clip: text;
+      -webkit-text-fill-color: transparent; color: transparent;
+      filter: drop-shadow(0 0 14px rgba(255, 159, 74, 0.25));
+      animation: sheen 8s linear infinite;
+    }
+    @keyframes sheen { to { background-position: 220% 0; } }
+    .subtitle {
+      margin-top: 6px;
+      font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px; letter-spacing: 0.34em; color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    /* ---------- control panel ---------- */
+    #panel {
+      position: fixed; top: 16px; right: 16px; z-index: 10;
+      width: 292px; max-height: calc(100vh - 32px);
+      overflow-y: auto; overscroll-behavior: contain;
+      background: var(--panel);
+      border: 1px solid var(--line); border-radius: 14px;
+      box-shadow: 0 14px 44px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.05);
+      -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+      padding: 14px 16px 12px;
+      font-size: 12.5px;
+      transition: transform 0.3s ease, opacity 0.3s ease;
+    }
+    body.ui-hidden #panel { transform: translateX(120%); opacity: 0; pointer-events: none; }
+    body.ui-hidden header { opacity: 0.15; }
+    header { transition: opacity 0.3s ease; }
+
+    .sec-title {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 9.5px; letter-spacing: 0.3em; color: var(--cyan);
+      text-transform: uppercase; margin: 12px 0 8px;
+    }
+    .sec-title:first-child { margin-top: 0; }
+
+    .preset-row { display: flex; gap: 6px; }
+    .preset {
+      flex: 1; padding: 7px 4px;
+      font-family: ui-monospace, Menlo, monospace; font-size: 10.5px;
+      letter-spacing: 0.06em; color: var(--text);
+      background: rgba(74, 163, 255, 0.07);
+      border: 1px solid rgba(74, 163, 255, 0.22); border-radius: 8px;
+      cursor: pointer; transition: all 0.18s ease;
+    }
+    .preset:hover { background: rgba(74, 163, 255, 0.16); border-color: rgba(111, 224, 255, 0.5); }
+    .preset.active {
+      background: rgba(111, 224, 255, 0.16); border-color: var(--cyan);
+      color: #fff; box-shadow: 0 0 14px rgba(111, 224, 255, 0.18);
+    }
+    .preset b { color: var(--cyan); font-weight: 600; margin-right: 4px; }
+
+    .ctl { margin: 9px 0; }
+    .ctl-label {
+      display: flex; justify-content: space-between; align-items: baseline;
+      font-family: ui-monospace, Menlo, monospace; font-size: 10.5px;
+      color: var(--muted); letter-spacing: 0.05em; margin-bottom: 4px;
+    }
+    .ctl-label output { color: var(--text); font-weight: 600; }
+    input[type="range"] {
+      width: 100%; height: 22px; margin: 0;
+      -webkit-appearance: none; appearance: none; background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 4px; border-radius: 2px;
+      background: linear-gradient(90deg, rgba(74,163,255,0.5), rgba(200,111,255,0.5));
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 13px; height: 13px; border-radius: 50%; margin-top: -4.5px;
+      background: #fff; border: 2px solid var(--accent);
+      box-shadow: 0 0 8px rgba(74, 163, 255, 0.6);
+    }
+    input[type="range"]::-moz-range-track {
+      height: 4px; border-radius: 2px;
+      background: linear-gradient(90deg, rgba(74,163,255,0.5), rgba(200,111,255,0.5));
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 11px; height: 11px; border-radius: 50%;
+      background: #fff; border: 2px solid var(--accent);
+      box-shadow: 0 0 8px rgba(74, 163, 255, 0.6);
+    }
+
+    .toggle {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 0; cursor: pointer; user-select: none;
+    }
+    .toggle span {
+      font-family: ui-monospace, Menlo, monospace; font-size: 11px;
+      color: var(--text); letter-spacing: 0.03em;
+    }
+    .toggle small { display: block; color: var(--muted); font-size: 9.5px; margin-top: 1px; }
+    .sw {
+      position: relative; flex: 0 0 auto;
+      width: 34px; height: 18px; border-radius: 999px;
+      background: rgba(90, 120, 180, 0.25); border: 1px solid var(--line);
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .sw::after {
+      content: ""; position: absolute; top: 2px; left: 2px;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: #9aa6bb; transition: all 0.2s ease;
+    }
+    .toggle input { display: none; }
+    .toggle input:checked + .sw {
+      background: rgba(111, 224, 255, 0.3); border-color: var(--cyan);
+    }
+    .toggle input:checked + .sw::after {
+      left: 18px; background: #fff;
+      box-shadow: 0 0 8px rgba(111, 224, 255, 0.8);
+    }
+
+    select {
+      width: 100%; padding: 6px 8px;
+      font-family: ui-monospace, Menlo, monospace; font-size: 11px;
+      color: var(--text); background: rgba(8, 12, 22, 0.8);
+      border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+    }
+
+    .readout {
+      margin-top: 12px; padding-top: 10px;
+      border-top: 1px solid rgba(90, 120, 180, 0.18);
+      font-family: ui-monospace, Menlo, monospace; font-size: 10px;
+      color: var(--muted); letter-spacing: 0.06em; line-height: 1.7;
+    }
+    .readout b { color: var(--text); font-weight: 600; }
+
+    /* ---------- bottom hint ---------- */
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 0; right: 0; z-index: 9;
+      display: flex; justify-content: center; pointer-events: none;
+    }
+    .hud-bottom span {
+      font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.5px; color: #6b7689; letter-spacing: 0.08em;
+      background: rgba(10, 14, 23, 0.55); border: 1px solid rgba(42, 52, 72, 0.7);
+      padding: 6px 14px; border-radius: 999px;
+      -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    }
+    .hud-bottom b { color: #b8c4d8; font-weight: 600; }
+
+    #panel-toggle {
+      position: fixed; top: 16px; right: 16px; z-index: 11;
+      display: none;
+      width: 38px; height: 38px; border-radius: 10px;
+      background: var(--panel); border: 1px solid var(--line);
+      color: var(--cyan); font-size: 17px; cursor: pointer;
+      -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    }
+    @media (max-width: 760px) {
+      #panel {
+        top: auto; bottom: 0; right: 0; left: 0; width: 100%;
+        max-height: 46vh; border-radius: 14px 14px 0 0;
+      }
+      body.ui-hidden #panel { transform: translateY(110%); }
+      #panel-toggle { display: block; }
+      .hud-bottom { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      h1 { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <header>
+    <a class="back" href="index.html">← RELSIM</a>
+    <h1>BLACK HOLE</h1>
+    <div class="subtitle">schwarzschild geodesic ray tracer</div>
+  </header>
+
+  <button id="panel-toggle" aria-label="Toggle controls">☰</button>
+
+  <div id="panel">
+    <div class="sec-title">Camera presets</div>
+    <div class="preset-row">
+      <button class="preset" data-preset="edge"><b>1</b>Edge-on</button>
+      <button class="preset" data-preset="face"><b>2</b>Face-on</button>
+      <button class="preset" data-preset="close"><b>3</b>Close-up</button>
+    </div>
+
+    <div class="sec-title">Black hole</div>
+    <div class="ctl">
+      <div class="ctl-label"><span>Mass</span><output id="o-mass"></output></div>
+      <input type="range" id="s-mass" min="0.5" max="2.5" step="0.01" value="1">
+    </div>
+
+    <div class="sec-title">Accretion disk</div>
+    <div class="ctl">
+      <div class="ctl-label"><span>Brightness</span><output id="o-bright"></output></div>
+      <input type="range" id="s-bright" min="0" max="3" step="0.01" value="1">
+    </div>
+    <div class="ctl">
+      <div class="ctl-label"><span>Outer radius</span><output id="o-rout"></output></div>
+      <input type="range" id="s-rout" min="6" max="20" step="0.1" value="12">
+    </div>
+    <div class="ctl">
+      <div class="ctl-label"><span>Inner radius</span><output id="o-rin"></output></div>
+      <input type="range" id="s-rin" min="2.2" max="5" step="0.05" value="3">
+    </div>
+
+    <div class="sec-title">Relativistic effects</div>
+    <label class="toggle">
+      <span>Doppler beaming<small>approaching side brighter &amp; bluer</small></span>
+      <input type="checkbox" id="t-doppler" checked><span class="sw"></span>
+    </label>
+    <label class="toggle">
+      <span>Gravitational redshift<small>light climbing out loses energy</small></span>
+      <input type="checkbox" id="t-grav" checked><span class="sw"></span>
+    </label>
+    <label class="toggle">
+      <span>Disk rotation<small>Keplerian orbital motion</small></span>
+      <input type="checkbox" id="t-spin" checked><span class="sw"></span>
+    </label>
+
+    <div class="sec-title">Render</div>
+    <select id="s-quality">
+      <option value="low">Low — fast</option>
+      <option value="medium" selected>Medium</option>
+      <option value="high">High — sharp</option>
+    </select>
+
+    <div class="readout" id="readout"></div>
+  </div>
+
+  <div class="hud-bottom"><span><b>drag</b> orbit · <b>wheel</b> zoom · <b>1/2/3</b> presets · <b>h</b> hide UI</span></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+  <script>
+  'use strict';
+
+  /* ================= shader ================= */
+  const VERT = `
+    void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
+  `;
+
+  const FRAG = `
+    precision highp float;
+
+    uniform vec2  uRes;
+    uniform float uTime;
+    uniform vec3  uCamPos;
+    uniform mat3  uCamBasis;
+    uniform float uTanFov;
+    uniform float uMass;
+    uniform float uBrightness;
+    uniform float uDiskIn;
+    uniform float uDiskOut;
+    uniform float uDoppler;
+    uniform float uGrav;
+    uniform float uSpin;
+    uniform int   uSteps;
+
+    const int MAX_STEPS = 240;
+
+    float hash13(vec3 p) {
+      p = fract(p * 0.1031);
+      p += dot(p, p.zyx + 31.32);
+      return fract((p.x + p.y) * p.z);
+    }
+    float hash21(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash21(i);
+      float b = hash21(i + vec2(1.0, 0.0));
+      float c = hash21(i + vec2(0.0, 1.0));
+      float d = hash21(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+    float fbm(vec2 p) {
+      float v = 0.0, a = 0.5;
+      for (int i = 0; i < 4; i++) {
+        v += a * vnoise(p);
+        p = p * 2.03 + vec2(17.3, 9.1);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    vec3 starLayer(vec3 d, float scale, float thresh) {
+      vec3 p = d * scale;
+      vec3 id = floor(p);
+      vec3 f = fract(p) - 0.5;
+      float h = hash13(id);
+      if (h < thresh) return vec3(0.0);
+      vec3 off = vec3(hash13(id + 1.3), hash13(id + 2.7), hash13(id + 4.1)) - 0.5;
+      float dist = length(f - off * 0.75);
+      float star = smoothstep(0.09, 0.0, dist);
+      float bright = 0.25 + 2.6 * pow(hash13(id + 7.7), 5.0);
+      vec3 tint = mix(vec3(0.68, 0.8, 1.0), vec3(1.0, 0.84, 0.66), hash13(id + 3.3));
+      return star * bright * tint;
+    }
+
+    vec3 background(vec3 d) {
+      vec3 col = vec3(0.0);
+      col += starLayer(d, 22.0, 0.90) * 1.5;
+      col += starLayer(d + 11.7, 46.0, 0.90) * 1.0;
+      col += starLayer(d + 5.3, 92.0, 0.92) * 0.65;
+      vec3 bandN = normalize(vec3(0.31, 0.86, 0.40));
+      float band = exp(-abs(dot(d, bandN)) * 4.5);
+      float bn = fbm(vec2(atan(d.z, d.x) * 3.0, dot(d, bandN) * 9.0));
+      col += band * bn * vec3(0.42, 0.46, 0.62) * 0.30;
+      col -= band * fbm(vec2(d.x * 7.0 + 3.0, d.y * 7.0)) * vec3(0.10, 0.08, 0.06);
+      col += vec3(0.012, 0.014, 0.022);
+      return max(col, vec3(0.0));
+    }
+
+    vec3 diskColor(float temp) {
+      float t = clamp(temp, 0.0, 2.2);
+      vec3 c = mix(vec3(0.55, 0.08, 0.01), vec3(1.0, 0.42, 0.08), clamp(t * 1.6, 0.0, 1.0));
+      c = mix(c, vec3(1.0, 0.78, 0.5), clamp(t - 0.45, 0.0, 1.0));
+      c = mix(c, vec3(0.75, 0.85, 1.25), clamp(t - 1.15, 0.0, 1.0) * 0.85);
+      return c;
+    }
+
+    void main() {
+      vec2 uv = (gl_FragCoord.xy / uRes) * 2.0 - 1.0;
+      vec3 ro = uCamPos / uMass;
+      vec3 rd = normalize(uCamBasis * vec3(uv.x * uTanFov, uv.y * uTanFov, 1.0));
+
+      vec3 h = cross(ro, rd);
+      float h2 = dot(h, h);
+
+      vec3 p = ro;
+      vec3 v = rd;
+      vec3 col = vec3(0.0);
+      float trans = 1.0;
+      float minR = 1e9;
+      float escapeR = max(40.0, length(ro) * 1.6);
+      bool captured = false;
+
+      for (int i = 0; i < MAX_STEPS; i++) {
+        if (i >= uSteps) break;
+        float r = length(p);
+        if (r < 1.0) { captured = true; break; }
+        if (r > escapeR) break;
+        minR = min(minR, r);
+
+        float dt = clamp(0.22 * (r - 0.9), 0.015, 0.55);
+        vec3 pn = p + v * dt;
+
+        if (p.y * pn.y < 0.0 && trans > 0.02) {
+          float f = p.y / (p.y - pn.y);
+          vec3 hit = mix(p, pn, f);
+          float hr = length(hit);
+
+          if (hr > uDiskIn && hr < uDiskOut) {
+            float u = (hr - uDiskIn) / (uDiskOut - uDiskIn);
+            float ang = atan(hit.z, hit.x);
+            float omega = 2.2 * pow(uDiskIn / hr, 1.5);
+            float angR = ang + uTime * omega * uSpin;
+            vec2 q = vec2(angR * 2.5 + 6.0 * log(hr / uDiskIn), hr * 1.6);
+            float dens = fbm(q);
+            dens = 0.4 + 1.6 * dens * dens;
+            dens *= smoothstep(0.0, 0.06, u) * smoothstep(1.0, 0.62, u);
+            dens *= 0.45 + 0.55 * (1.0 - u);
+
+            float beta2 = 0.5 / (hr - 1.0);
+            float beta = sqrt(beta2);
+            vec3 tangent = normalize(vec3(hit.z, 0.0, -hit.x));
+            float gamma = inversesqrt(1.0 - beta2);
+
+            float gDop = 1.0 / (gamma * (1.0 - beta * dot(tangent, v)));
+            float gGrav = sqrt(max(1.0 - 1.0 / hr, 0.0));
+            float g = mix(1.0, gDop, uDoppler) * mix(1.0, gGrav, uGrav);
+            g = clamp(g, 0.12, 3.5);
+
+            float tau = dens * 0.55 / max(abs(v.y), 0.05);
+            tau = min(tau, 4.0);
+            float absorb = 1.0 - exp(-tau);
+
+            float temp = 1.35 * pow(uDiskIn / hr, 0.75);
+            vec3 emitCol = diskColor(temp * g);
+            float I = uBrightness * 5.0 * pow(g, 3.0) * (0.55 + 0.45 * (1.0 - u));
+
+            col += trans * absorb * I * emitCol;
+            trans *= exp(-tau);
+          } else if (hr >= 1.0 && hr <= uDiskIn) {
+            float u2 = (hr - 1.0) / max(uDiskIn - 1.0, 0.01);
+            float gGrav = sqrt(max(1.0 - 1.0 / hr, 0.0));
+            float g = mix(1.0, gGrav, uGrav);
+            float I = uBrightness * 0.5 * (1.0 - u2) * (1.0 - u2) * g * g * g;
+            col += trans * I * vec3(1.0, 0.45, 0.15);
+          }
+        }
+
+        float r2 = dot(p, p);
+        vec3 acc = -1.5 * h2 * p / (r2 * r2 * sqrt(r2));
+        v = normalize(v + acc * dt);
+        p = pn;
+      }
+
+      if (!captured) {
+        col += trans * background(v);
+        float glow = exp(-max(minR - 1.5, 0.0) * 2.8);
+        col += trans * glow * glow * vec3(1.0, 0.88, 0.7) * 0.55;
+      }
+
+      col = 1.0 - exp(-col * 1.25);
+      col = pow(col, vec3(0.85));
+      vec2 vuv = gl_FragCoord.xy / uRes - 0.5;
+      col *= 1.0 - 0.35 * dot(vuv, vuv);
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  /* ================= renderer setup ================= */
+  const canvas = document.getElementById('view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  const uniforms = {
+    uRes:        { value: new THREE.Vector2(1, 1) },
+    uTime:       { value: 0 },
+    uCamPos:     { value: new THREE.Vector3() },
+    uCamBasis:   { value: new THREE.Matrix3() },
+    uTanFov:     { value: Math.tan(50 * Math.PI / 360) },
+    uMass:       { value: 1 },
+    uBrightness: { value: 1 },
+    uDiskIn:     { value: 3 },
+    uDiskOut:    { value: 12 },
+    uDoppler:    { value: 1 },
+    uGrav:       { value: 1 },
+    uSpin:       { value: 1 },
+    uSteps:      { value: 140 }
+  };
+
+  const quad = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms, depthTest: false, depthWrite: false })
+  );
+  quad.frustumCulled = false;
+  scene.add(quad);
+
+  /* ================= camera orbit state ================= */
+  const cam = { yaw: -Math.PI / 2, polar: 1.45, dist: 10 };
+  const target = { ...cam };
+  const PRESETS = {
+    edge:  { yaw: -Math.PI / 2, polar: Math.PI / 2 - 0.13, dist: 16.5 },
+    face:  { yaw: -Math.PI / 2, polar: 0.24,               dist: 20 },
+    close: { yaw: -Math.PI / 2, polar: Math.PI / 2 - 0.30, dist: 7.5 }
+  };
+
+  function applyPreset(name) {
+    Object.assign(target, PRESETS[name]);
+    document.querySelectorAll('.preset').forEach(b =>
+      b.classList.toggle('active', b.dataset.preset === name));
+  }
+  document.querySelectorAll('.preset').forEach(b =>
+    b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+
+  /* pointer orbit / pinch zoom */
+  const pointers = new Map();
+  let lastPinch = 0;
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    canvas.classList.add('dragging');
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      target.yaw -= dx * 0.005;
+      target.polar = Math.min(Math.PI - 0.05, Math.max(0.05, target.polar - dy * 0.005));
+      clearPresetButtons();
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (lastPinch > 0) {
+        target.dist = clampDist(target.dist * lastPinch / d);
+        clearPresetButtons();
+      }
+      lastPinch = d;
+    }
+  });
+  function endPointer(e) {
+    pointers.delete(e.pointerId);
+    lastPinch = 0;
+    if (!pointers.size) canvas.classList.remove('dragging');
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    target.dist = clampDist(target.dist * Math.exp(e.deltaY * 0.0011));
+    clearPresetButtons();
+  }, { passive: false });
+
+  function clampDist(d) { return Math.min(45, Math.max(2.1 * uniforms.uMass.value, d)); }
+  function clearPresetButtons() {
+    document.querySelectorAll('.preset').forEach(b => b.classList.remove('active'));
+  }
+
+  /* ================= controls ================= */
+  const $ = id => document.getElementById(id);
+  function bindSlider(id, outId, fmt, apply) {
+    const el = $(id), out = $(outId);
+    const update = () => { const v = parseFloat(el.value); out.textContent = fmt(v); apply(v); };
+    el.addEventListener('input', update);
+    update();
+  }
+  bindSlider('s-mass', 'o-mass', v => v.toFixed(2) + '×10⁸ M☉', v => { uniforms.uMass.value = v; target.dist = clampDist(target.dist); });
+  bindSlider('s-bright', 'o-bright', v => v.toFixed(2) + '×', v => uniforms.uBrightness.value = v);
+  bindSlider('s-rout', 'o-rout', v => v.toFixed(1) + ' rₛ', v => uniforms.uDiskOut.value = v);
+  bindSlider('s-rin', 'o-rin', v => v.toFixed(2) + ' rₛ', v => uniforms.uDiskIn.value = v);
+
+  $('t-doppler').addEventListener('change', e => uniforms.uDoppler.value = e.target.checked ? 1 : 0);
+  $('t-grav').addEventListener('change', e => uniforms.uGrav.value = e.target.checked ? 1 : 0);
+  $('t-spin').addEventListener('change', e => uniforms.uSpin.value = e.target.checked ? 1 : 0);
+
+  let baseScale = 0.75;
+  $('s-quality').addEventListener('change', e => {
+    const q = e.target.value;
+    uniforms.uSteps.value = q === 'low' ? 90 : q === 'high' ? 220 : 140;
+    baseScale = q === 'low' ? 0.55 : q === 'high' ? 1.0 : 0.75;
+    resize();
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === '1') applyPreset('edge');
+    else if (e.key === '2') applyPreset('face');
+    else if (e.key === '3') applyPreset('close');
+    else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('ui-hidden');
+  });
+  $('panel-toggle').addEventListener('click', () => document.body.classList.toggle('ui-hidden'));
+
+  /* ================= sizing / adaptive quality ================= */
+  let dynScale = 1;
+  function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const s = dpr * baseScale * dynScale;
+    const w = Math.max(2, Math.round(innerWidth * s));
+    const h = Math.max(2, Math.round(innerHeight * s));
+    renderer.setSize(w, h, false);
+    uniforms.uRes.value.set(w, h);
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  /* ================= main loop ================= */
+  const readout = $('readout');
+  const basis = { right: new THREE.Vector3(), up: new THREE.Vector3(), fwd: new THREE.Vector3() };
+  let simTime = 0, last = performance.now(), emaDt = 16, frame = 0;
+
+  applyPreset('edge');
+  cam.polar = PRESETS.edge.polar + 0.5; // ease in on load
+
+  function tick(now) {
+    requestAnimationFrame(tick);
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    emaDt = emaDt * 0.95 + (now - (tick._p || now)) * 0.05; tick._p = now;
+    simTime += dt;
+
+    // adaptive resolution
+    if (++frame % 30 === 0) {
+      if (emaDt > 40 && dynScale > 0.5) { dynScale = Math.max(0.5, dynScale - 0.1); resize(); }
+      else if (emaDt < 19 && dynScale < 1) { dynScale = Math.min(1, dynScale + 0.05); resize(); }
+    }
+
+    const k = 1 - Math.exp(-dt * 5);
+    cam.yaw += (target.yaw - cam.yaw) * k;
+    cam.polar += (target.polar - cam.polar) * k;
+    cam.dist += (target.dist - cam.dist) * k;
+
+    const sp = Math.sin(cam.polar), cp = Math.cos(cam.polar);
+    const pos = uniforms.uCamPos.value;
+    pos.set(cam.dist * sp * Math.cos(cam.yaw), cam.dist * cp, cam.dist * sp * Math.sin(cam.yaw));
+
+    basis.fwd.copy(pos).multiplyScalar(-1).normalize();
+    basis.right.crossVectors(basis.fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    basis.up.crossVectors(basis.right, basis.fwd);
+    uniforms.uCamBasis.value.set(
+      basis.right.x, basis.up.x, basis.fwd.x,
+      basis.right.y, basis.up.y, basis.fwd.y,
+      basis.right.z, basis.up.z, basis.fwd.z
+    );
+
+    uniforms.uTime.value = simTime;
+    renderer.render(scene, camera);
+
+    if (frame % 15 === 0) {
+      const elev = 90 - cam.polar * 180 / Math.PI;
+      readout.innerHTML =
+        `elev <b>${elev.toFixed(0)}°</b> · dist <b>${(cam.dist / uniforms.uMass.value).toFixed(1)} rₛ</b>` +
+        ` · shadow ∅ <b>${(2 * 2.598).toFixed(1)} rₛ</b><br>` +
+        `<b>${(1000 / Math.max(emaDt, 1)).toFixed(0)}</b> fps @ ${(dynScale * baseScale * 100).toFixed(0)}% res`;
+    }
+  }
+  requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

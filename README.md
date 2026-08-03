@@ -11,6 +11,21 @@ A collection of interactive WebGL simulations of space and relativity.
 |---|---|---|
 | **Milky Way 3D** | [`milkyway.html`](https://todr.me/relsim/milkyway.html) | Interactive scale model of the Milky Way: spiral arms, bar, bulge, dust lanes, globular clusters, satellite galaxies and the Sun's neighborhood, with orbit/pan/zoom camera and a searchable catalog of ~60 known objects (with distances from Sol, fly-to locating, short descriptions and Wikipedia links). Selecting an object also shows a relativistic travel-time estimate (ship proper time vs. Earth time) with a max-speed slider (including a no-limit option) and configurable acceleration, flyby/landing mode, coasting fraction and ship mass (kinetic-energy estimate). An optional layer draws the 88 constellation directions from Sol (spokes + labels, zodiac highlighted, ecliptic ring) and the actual stick figures: 703 real stars at measured Hipparcos distances whose shapes only align when viewed from the Sun. Another optional layer shows planetary systems: Sol's eight planets in the true ecliptic plane plus 17 real exoplanet systems within ~16 pc (51 planets, NASA Exoplanet Archive data; hosts are in the searchable catalog with fly-to, descriptions and travel times), animated at true relative periods with transiting systems correctly edge-on — orbit radii are exaggerated to be visible (zoom into the Sun). |
 | **Twin Paradox** | [`twin-paradox.html`](https://todr.me/relsim/twin-paradox.html) | Special relativity round-trip simulator demonstrating the twin paradox with light-signal propagation. |
+| **Black Hole** | [`blackhole.html`](https://todr.me/relsim/blackhole.html) | Real-time GPU ray tracer for a Schwarzschild black hole with gravitational lensing, photon ring and a relativistic accretion disk. |
+
+## Black Hole — Schwarzschild Geodesic Ray Tracer
+
+A single-fragment-shader renderer that integrates light paths through the Schwarzschild geometry (`a = −3/2 · h² · r̂/r⁵`, units rₛ = 1) independently per pixel — the same "Gargantua" look as Interstellar.
+
+- **Black shadow** (∅ = 3√3 rₛ) with a bright **photon ring** from near-orbiting light
+- **Accretion disk** warped by lensing: the far side appears arched above and below the hole
+- **Relativistic effects** (individually toggleable):
+  - **Doppler beaming** — the side rotating toward you is brighter and bluer, the receding side dimmer and redder (g = 1/γ(1−β·n̂), intensity ∝ g³)
+  - **Gravitational redshift** — light climbing out of the potential well loses energy (√(1−rₛ/r))
+  - **Disk rotation** — Keplerian orbital motion, Ω ∝ r^−3/2
+- **Distorted star field** background, bent around the hole by the same geodesics
+- **Orbit** with the mouse (drag), **zoom** with the wheel/pinch, presets for edge-on / face-on / close-up views (keys 1–3)
+- Sliders for black hole mass, disk brightness and inner/outer radius; adaptive resolution keeps it real-time
 
 ## Twin Paradox — Special Relativity Simulator
 
@@ -96,7 +111,7 @@ If you fork this repository:
 To contribute or experiment:
 
 1. Clone the repo
-2. Make changes to `index.html` (launcher), `twin-paradox.html` (relativity sim) or `milkyway.html` (galaxy sim)
+2. Make changes to `index.html` (launcher), `twin-paradox.html` (relativity sim), `milkyway.html` (galaxy sim) or `blackhole.html` (black hole ray tracer)
 3. Open locally or use a live server
 
 Pull requests are welcome!

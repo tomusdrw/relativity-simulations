@@ -130,6 +130,7 @@
       animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
     }
     .card:nth-child(2) { animation-delay: 0.12s; }
+    .card:nth-child(3) { animation-delay: 0.24s; }
     .card:hover, .card.selected, .card:focus-visible {
       --lift: -8px;
       border-color: rgba(111, 224, 255, 0.65);
@@ -210,7 +211,7 @@
   <div id="vignette"></div>
   <div id="flash"></div>
 
-  <div class="hud-top"><span class="dot"></span> 2 SIMULATIONS ONLINE</div>
+  <div class="hud-top"><span class="dot"></span> 3 SIMULATIONS ONLINE</div>
 
   <header>
     <h1 class="title">RELSIM</h1>
@@ -238,9 +239,19 @@
         <div class="card-cta">LAUNCH <span class="arrow">→</span></div>
       </div>
     </a>
+
+    <a class="card" href="blackhole.html" aria-label="Launch Black Hole geodesic ray tracer">
+      <div class="card-preview"><canvas id="pv-bh"></canvas><span class="card-tag">SIM 03</span></div>
+      <div class="card-body">
+        <h2>Black Hole <span>lensing</span></h2>
+        <p>Orbit a Schwarzschild black hole with real general-relativistic light bending — photon ring, warped accretion disk, Doppler beaming and gravitational redshift.</p>
+        <div class="chips"><span>geodesic ray tracing</span><span>orbit · zoom · presets</span><span>real-time GPU</span></div>
+        <div class="card-cta">LAUNCH <span class="arrow">→</span></div>
+      </div>
+    </a>
   </main>
 
-  <div class="hud-bottom"><span><b>1</b>/<b>2</b> quick-launch &nbsp;·&nbsp; <b>←→</b> select &nbsp;·&nbsp; <b>enter</b> launch &nbsp;·&nbsp; click a card</span></div>
+  <div class="hud-bottom"><span><b>1</b>–<b>3</b> quick-launch &nbsp;·&nbsp; <b>←→</b> select &nbsp;·&nbsp; <b>enter</b> launch &nbsp;·&nbsp; click a card</span></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
   <script>
@@ -367,7 +378,7 @@
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); select(Math.min(cards.length - 1, (selected < 0 ? -1 : selected) + 1)); }
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); select(Math.max(0, (selected < 0 ? cards.length : selected) - 1)); }
     else if (e.key === 'Enter' && selected >= 0) { e.preventDefault(); launch(cards[selected]); }
-    else if (e.key === '1' || e.key === '2') { launch(cards[+e.key - 1]); }
+    else if (e.key === '1' || e.key === '2' || e.key === '3') { launch(cards[+e.key - 1]); }
   });
   for (const card of cards) {
     card.addEventListener('click', e => {
@@ -525,6 +536,99 @@
       ctx.fillStyle = '#5f7290';
       ctx.fillText(`β = ${beta}`, x2 - 40 * dpr, h * 0.82);
     })(lastQ);
+  })();
+  /* ================= preview: lensed black hole ================= */
+  (function bhPreview() {
+    const cv = document.getElementById('pv-bh');
+    const ctx = cv.getContext('2d');
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    let seed = 99;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const bgStars = [];
+    for (let i = 0; i < 90; i++) bgStars.push({ x: rnd(), y: rnd(), s: rnd() < 0.85 ? 1 : 2, tw: rnd() * 7 });
+    function size() {
+      const r = cv.getBoundingClientRect();
+      cv.width = Math.max(2, r.width * dpr);
+      cv.height = Math.max(2, r.height * dpr);
+    }
+    size();
+    addEventListener('resize', size);
+    const SEG = 150;
+    let phase = 0, lastB = performance.now();
+    function diskPass(cx, cy, R, front) {
+      // far side of disk drawn first (behind shadow), near side last (in front)
+      const rx = 2.9 * R, ry = 0.62 * R;
+      for (let i = 0; i <= SEG; i++) {
+        const t = (i / SEG) * Math.PI * 2;
+        const isFront = Math.sin(t) > 0;
+        if (isFront !== front) continue;
+        const rot = t + phase * (0.6 + 0.4 * Math.cos(t));
+        const x = cx + Math.cos(t) * rx;
+        const y = cy + Math.sin(t) * ry;
+        // doppler: left side approaches (brighter/bluer), right recedes
+        const beam = Math.max(0.12, 1 - 1.35 * Math.cos(t));
+        const rr = Math.min(255, 255 * beam), gg = Math.min(255, (150 + 60 * Math.cos(t)) * beam), bb = Math.min(255, (90 + 130 * Math.max(0, -Math.cos(t))) * beam);
+        ctx.fillStyle = `rgba(${rr | 0},${gg | 0},${bb | 0},${0.5 + 0.3 * Math.sin(rot * 3)})`;
+        const s = (2.2 + 1.6 * Math.sin(rot * 5 + t)) * dpr;
+        ctx.fillRect(x - s / 2, y - s / 2, s, s);
+      }
+    }
+    function lensArcs(cx, cy, R) {
+      // lensed image of the far side hugging the shadow, above and below
+      for (const sgn of [-1, 1]) {
+        ctx.beginPath();
+        for (let i = 0; i <= 60; i++) {
+          const t = (i / 60) * Math.PI;
+          const x = cx + Math.cos(t + Math.PI) * 1.75 * R;
+          const y = cy + sgn * (Math.sin(t) * 0.42 + 0.95) * R;
+          i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        const g = ctx.createLinearGradient(cx - 2 * R, 0, cx + 2 * R, 0);
+        g.addColorStop(0, 'rgba(190,220,255,0.95)');
+        g.addColorStop(0.5, 'rgba(255,210,150,0.75)');
+        g.addColorStop(1, 'rgba(200,90,40,0.45)');
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 3.2 * dpr;
+        ctx.stroke();
+      }
+    }
+    (function draw(now) {
+      requestAnimationFrame(draw);
+      const dt = Math.min(0.05, (now - lastB) / 1000); lastB = now;
+      phase += dt * (reduced ? 0.08 : 0.5);
+      const w = cv.width, h = cv.height;
+      ctx.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.155;
+      ctx.fillStyle = 'rgba(200,215,240,0.6)';
+      for (const s of bgStars) {
+        ctx.globalAlpha = 0.35 + 0.3 * Math.sin(now / 700 + s.tw);
+        ctx.fillRect(s.x * w, s.y * h, s.s * dpr * 0.7, s.s * dpr * 0.7);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'lighter';
+      diskPass(cx, cy, R, false);
+      ctx.globalCompositeOperation = 'source-over';
+      // shadow
+      const sg = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 1.5);
+      sg.addColorStop(0, '#000');
+      sg.addColorStop(0.72, '#000');
+      sg.addColorStop(0.8, 'rgba(30,20,60,0.9)');
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath(); ctx.arc(cx, cy, R * 1.5, 0, 7); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter';
+      lensArcs(cx, cy, R);
+      // photon ring
+      ctx.beginPath(); ctx.arc(cx, cy, R * 1.08, 0, 7);
+      ctx.strokeStyle = 'rgba(255,244,220,0.95)';
+      ctx.lineWidth = 1.4 * dpr;
+      ctx.shadowColor = 'rgba(255,230,190,0.9)';
+      ctx.shadowBlur = 8 * dpr;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      diskPass(cx, cy, R, true);
+      ctx.globalCompositeOperation = 'source-over';
+    })(lastB);
   })();
   </script>
 </body>
